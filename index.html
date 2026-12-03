@@ -87,6 +87,10 @@ header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .origin-status { margin: 0; font-size: 13px; color: var(--muted); }
 .filter-note { margin: -6px 0 0; font-size: 14px; color: var(--muted); text-align: center; min-height: 1.4em; }
 .filter-note.warn { color: var(--accent); font-weight: 700; }
+.settings { border-top: 1px solid var(--line); padding-top: 12px; }
+.settings summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--muted); }
+.settings .note a { color: var(--ink); }
+.spot .src { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* 輪盤 */
@@ -239,6 +243,8 @@ header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
         <span class="from" id="from-line"></span>
         <div class="dest" id="dest"></div>
         <div class="actions">
+          <button class="btn" id="ai-spot" type="button">AI 推薦景點</button>
+          <button class="btn" id="ai-food" type="button">AI 推薦美食</button>
           <a class="btn alt" id="map-spots" target="_blank" rel="noopener">地圖找景點</a>
           <a class="btn alt" id="map-food" target="_blank" rel="noopener">地圖找美食</a>
         </div>
@@ -248,6 +254,22 @@ header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
       </div>
     </div>
   </section>
+
+  <section class="spots" id="ai-box" hidden>
+    <div class="spots-status" id="ai-status"></div>
+    <div class="spots" id="ai-list"></div>
+  </section>
+
+  <details class="settings" id="ai-settings">
+    <summary>AI 設定</summary>
+    <p class="note">填了 Anthropic API 金鑰，AI 推薦會直接顯示在這裡，並先上網查證地點還在營業，用最便宜的 Haiku 模型，每次大約台幣 1 元（主要是網路搜尋的費用），從你的 API 額度扣。沒填的話，按 AI 按鈕會打開 Claude App，用你的 Claude 訂閱回答。金鑰只存在這支手機上，不會傳到別的地方。</p>
+    <div class="drive-row">
+      <input class="sel" id="api-key" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API 金鑰">
+      <button class="btn" id="save-key" type="button">儲存</button>
+    </div>
+    <p class="note" id="key-state"></p>
+    <p class="note">金鑰在 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> 建立，需要先儲值。</p>
+  </details>
 
   <section class="history" aria-labelledby="hist-label">
     <div class="picker-head">
@@ -620,8 +642,146 @@ function fmtDate(ts) {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+// ── AI 推薦 ──
+// 有 API 金鑰：直接呼叫 Claude（含網路搜尋查證），結果顯示在頁面上，同一地點同一類別快取 7 天。
+// 沒有金鑰：打開 claude.ai 並帶入同一段問題，用使用者自己的 Claude 訂閱回答。
+const AI_TTL = 7 * 864e5;
+let aiCtl = null;
+function aiPrompt(place, kind) {
+  const what = kind === "food" ? "在地美食、小吃、餐廳或甜點店" : "景點、自然風景、老街或在地體驗";
+  return `我要去「${place}」玩。請推薦 6 個位在這個鄉鎮市區裡（或緊鄰、當地人會順路去）的${what}。
+規則：
+- 只推薦確實存在、目前仍在營業或開放的地點，不確定就不要列。
+- 優先挑有在地特色的，不要只列連鎖店。
+- 如果這區比較冷門，就誠實挑當地真的有的東西，少於 6 個也可以。
+用繁體中文。`;
+}
+function renderAi(place, kind, list, cachedAt) {
+  const box = $("ai-list");
+  box.textContent = "";
+  $("ai-status").textContent = `${place} 的${kind === "food" ? "美食" : "景點"}推薦` + (cachedAt ? `（${fmtDate(cachedAt)} 查的）` : "");
+  for (const it of list) {
+    const name = String(it?.name || "").trim();
+    if (!name) continue;
+    const card = document.createElement("div");
+    card.className = "spot";
+    const h = document.createElement("h3");
+    h.textContent = name;
+    if (it.type) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = String(it.type); h.append(tg); }
+    const a = document.createElement("a");
+    a.href = mapUrl(name + " " + place); a.target = "_blank"; a.rel = "noopener"; a.textContent = "地圖 ↗";
+    const p = document.createElement("p");
+    p.textContent = String(it.why || "");
+    card.append(h, a, p);
+    if (it.tip) { const s = document.createElement("span"); s.className = "src"; s.textContent = String(it.tip); card.append(s); }
+    box.append(card);
+  }
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = "AI 有先上網查過，但營業時間可能變動，出發前用地圖再確認一次。";
+  box.append(note);
+}
+function parseJsonArray(text) {
+  const a = text.indexOf("["), b = text.lastIndexOf("]");
+  if (a < 0 || b <= a) return null;
+  try { const v = JSON.parse(text.slice(a, b + 1)); return Array.isArray(v) ? v : null; } catch { return null; }
+}
+async function askClaude(place, kind, key, signal) {
+  const prompt = aiPrompt(place, kind) + `
+先用網路搜尋確認地點存在、仍在營業。最後只輸出一個 JSON 陣列，不要其他文字，格式：
+[{"name":"地點或店名","type":"景點|美食|小吃|自然|老街|體驗|咖啡甜點","why":"一句話說明特色，25字內","tip":"營業時間或小提醒，20字內，可留空"}]`;
+  const messages = [{ role: "user", content: prompt }];
+  // 網路搜尋可能分段（pause_turn），最多接續兩次
+  for (let round = 0; round < 3; round++) {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      signal,
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2026-10-21",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      // 查地點用最便宜的 Haiku；Haiku 沒有伺服器端備援，網路搜尋用基本版
+      body: JSON.stringify({
+        model: "claude-haiku-5-5",
+        max_tokens: 16000,
+        output_config: { effort: "low" },
+        tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 4,
+                  user_location: { type: "approximate", country: "TW", timezone: "Asia/Taipei" } }],
+        messages
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data?.error?.message || res.statusText);
+      err.status = res.status;
+      throw err;
+    }
+    if (data.stop_reason === "refusal") throw Object.assign(new Error("refusal"), { status: "refusal" });
+    if (data.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: data.content }); continue; }
+    const text = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+    const list = parseJsonArray(text);
+    if (!list || !list.length) throw Object.assign(new Error("bad json"), { status: "json" });
+    return list;
+  }
+  throw Object.assign(new Error("too many rounds"), { status: "json" });
+}
+async function aiRecommend(kind) {
+  if (!current) return;
+  const place = current.c + current.t;
+  const key = store.get("tw-api-key", "");
+  if (!key) {
+    location.href = "https://claude.ai/new?q=" + encodeURIComponent(aiPrompt(place, kind));
+    return;
+  }
+  $("ai-box").hidden = false;
+  const cacheKey = "tw-ai-" + kind + "-" + place;
+  const cached = store.get(cacheKey, null);
+  if (cached && Date.now() - cached.at < AI_TTL) { renderAi(place, kind, cached.list, cached.at); return; }
+  aiCtl?.abort();
+  aiCtl = new AbortController();
+  const btns = [$("ai-spot"), $("ai-food")];
+  btns.forEach(b => b.disabled = true);
+  $("ai-list").textContent = "";
+  $("ai-status").textContent = `AI 正在上網查 ${place} 的${kind === "food" ? "美食" : "景點"}，大約 20～60 秒…`;
+  $("ai-box").scrollIntoView({ behavior: "smooth", block: "start" });
+  try {
+    const list = await askClaude(place, kind, key, aiCtl.signal);
+    store.set(cacheKey, { at: Date.now(), list });
+    renderAi(place, kind, list, 0);
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    $("ai-status").textContent = {
+      401: "API 金鑰不對，到下面的「AI 設定」重新貼一次。",
+      403: "這把金鑰沒有權限，確認帳號已開通 API。",
+      429: "請求太頻繁或額度用完，等一下再試，或到 console.anthropic.com 檢查額度。",
+      529: "Claude 現在很忙，等一下再按一次。",
+      refusal: "AI 這次沒有回答，換一個類別試試，或用地圖連結。",
+      json: "AI 回覆格式不對，再按一次試試。"
+    }[e.status] || (e.status === 400 && /credit/i.test(e.message) ? "API 額度不足，到 console.anthropic.com 儲值。" : "查詢失敗：" + e.message);
+  } finally {
+    btns.forEach(b => b.disabled = false);
+  }
+}
+$("ai-spot").onclick = () => aiRecommend("spot");
+$("ai-food").onclick = () => aiRecommend("food");
+function renderKeyState() {
+  const k = store.get("tw-api-key", "");
+  $("key-state").textContent = k ? `已儲存金鑰（…${k.slice(-4)}），AI 推薦會直接顯示在頁面上。` : "目前沒有金鑰：AI 按鈕會打開 Claude App 回答。";
+}
+$("save-key").onclick = () => {
+  const v = $("api-key").value.trim();
+  store.set("tw-api-key", v);
+  $("api-key").value = "";
+  renderKeyState();
+};
+renderKeyState();
+
 function showResult(entry) {
   current = entry;
+  aiCtl?.abort();
+  $("ai-box").hidden = true;
   $("result").hidden = false;
   const dest = $("dest");
   dest.textContent = "";
