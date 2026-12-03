@@ -85,6 +85,8 @@ header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .drive-row .btn { flex: 0 0 auto; }
 .btn:disabled { opacity: .55; }
 .origin-status { margin: 0; font-size: 13px; color: var(--muted); }
+.filter-note { margin: -6px 0 0; font-size: 14px; color: var(--muted); text-align: center; min-height: 1.4em; }
+.filter-note.warn { color: var(--accent); font-weight: 700; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* 輪盤 */
@@ -224,6 +226,7 @@ header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
       </button>
     </div>
     <div class="readout" id="readout" aria-live="polite"></div>
+    <p class="filter-note" id="filter-note" aria-live="polite"></p>
     <div class="spin-row">
       <button class="btn-spin" id="spin" type="button">轉！</button>
       <label class="toggle"><input type="checkbox" id="skip-seen"> 跳過轉過的</label>
@@ -422,11 +425,12 @@ function seenKey(c, t) { return c + t; }
 function buildSegments() {
   const seen = new Set(history.map(h => seenKey(h.c, h.t)));
   segments = [];
+  let tooFar = 0;
   for (const c of COUNTIES) {
     if (!selected.has(c)) continue;
     for (const t of DATA[c].split(" ")) {
       if (skipSeen && seen.has(seenKey(c, t))) continue;
-      if (!passTime(c, t)) continue;
+      if (!passTime(c, t)) { tooFar++; continue; }
       segments.push({ c, t, m: minutesTo(c, t) });
     }
   }
@@ -438,6 +442,11 @@ function buildSegments() {
   $("count").textContent = segments.length;
   $("spin").disabled = segments.length === 0;
   if (!spinning) $("readout").textContent = segments.length ? "" : (selected.size ? "沒有符合條件的鄉鎮，放寬車程或多選幾個縣市" : "先選至少一個縣市");
+  const fn = $("filter-note");
+  fn.classList.toggle("warn", !!limit && !origin);
+  if (!limit) fn.textContent = "";
+  else if (!origin) fn.textContent = "車程篩選還沒生效：先按「用我現在的位置」或手動選出發地。";
+  else fn.textContent = `${$("limit").selectedOptions[0]?.textContent || ""}：已移除 ${tooFar} 個超過時間的鄉鎮，輪盤剩 ${segments.length} 個`;
   draw();
 }
 
@@ -699,7 +708,13 @@ $("gps").onclick = () => {
       : "定位失敗，到空曠處再試一次，或手動選出發地。";
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 };
-$("limit").onchange = e => { limit = Number(e.target.value); store.set("tw-limit", limit); changed(); };
+$("limit").onchange = e => {
+  limit = Number(e.target.value);
+  store.set("tw-limit", limit);
+  changed();
+  // 選了車程卻還沒有出發地，直接幫忙定位
+  if (limit && !origin && !$("gps").disabled) $("gps").click();
+};
 if (origin?.src === "gps") $("gps").textContent = "重新定位";
 renderOrigin();
 loadRoutes();
