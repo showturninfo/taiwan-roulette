@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>鄉鎮輪盤</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="鄉鎮輪盤">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#eef3f1">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* 單欄手機版：縣市選擇 → 輪盤 → 車票式結果卡 → 紀錄 */
+:root {
+  --bg: #eef3f1;
+  --surface: #ffffff;
+  --ink: #12302a;
+  --muted: #5d736d;
+  --line: #d3dfdb;
+  --accent: #e2572f;
+  --accent-ink: #ffffff;
+  --chip-on: #12302a;
+  --chip-on-ink: #f3f8f6;
+  --ticket: #f7f1dc;
+  --ticket-ink: #2b2a1f;
+  --font-body: "Noto Sans TC", "PingFang TC", "Heiti TC", "Microsoft JhengHei", sans-serif;
+  --font-num: "Space Grotesk", "Noto Sans TC", ui-monospace, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1a18; --surface: #17241f; --ink: #e4efeb; --muted: #93aba4; --line: #2a3b36;
+    --accent: #ff7a4f; --accent-ink: #1a0d07; --chip-on: #e4efeb; --chip-on-ink: #0f1a18;
+    --ticket: #2a2818; --ticket-ink: #f1ead0; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1a18; --surface: #17241f; --ink: #e4efeb; --muted: #93aba4; --line: #2a3b36;
+  --accent: #ff7a4f; --accent-ink: #1a0d07; --chip-on: #e4efeb; --chip-on-ink: #0f1a18;
+  --ticket: #2a2818; --ticket-ink: #f1ead0; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+  -webkit-tap-highlight-color: transparent;
+}
+.wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+header h1 { font-size: 26px; font-weight: 900; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.label { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--muted); }
+
+/* 縣市選擇 */
+.picker { display: flex; flex-direction: column; gap: 12px; }
+.picker-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.region { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: start; }
+.region-name {
+  font-size: 13px; font-weight: 700; color: var(--muted); padding-top: 7px; background: none; border: 0;
+  text-align: left; cursor: pointer; font-family: inherit;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.chip, .btn-ghost {
+  font-family: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  padding: 5px 11px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.chip[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+.chip .n { font-family: var(--font-num); font-size: 11px; opacity: .65; }
+.btn-ghost { font-size: 13px; padding: 4px 10px; }
+.drive-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.sel {
+  flex: 1 1 28%; min-width: 0; font-family: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.win-time { font-size: 14px; font-weight: 700; margin-top: 2px; }
+.drive-row .btn { flex: 0 0 auto; }
+.btn:disabled { opacity: .55; }
+.origin-status { margin: 0; font-size: 13px; color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 輪盤 */
+.stage { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.wheel-box { position: relative; width: min(100%, 420px); aspect-ratio: 1; max-width: 100%; }
+#wheel { width: 100%; height: 100%; display: block; }
+.pointer {
+  position: absolute; left: 50%; top: -6px; transform: translateX(-50%); width: 0; height: 0;
+  border-left: 14px solid transparent; border-right: 14px solid transparent; border-top: 26px solid var(--accent);
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,.25));
+}
+.hub {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: 26%; aspect-ratio: 1; border-radius: 50%; background: var(--surface); border: 3px solid var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+}
+.hub b { font-family: var(--font-num); font-size: clamp(20px, 6vw, 28px); line-height: 1; }
+.hub span { font-size: 11px; color: var(--muted); }
+.win {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: 78%;
+  background: var(--ticket); color: var(--ticket-ink); border: 3px solid var(--accent); border-radius: 18px;
+  padding: 18px 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
+  font-family: inherit; box-shadow: 0 10px 30px rgba(0,0,0,.3); animation: pop .35s ease-out;
+}
+.win-label { font-size: 13px; font-weight: 700; letter-spacing: .2em; color: var(--accent); }
+.win-county { font-size: 20px; font-weight: 700; }
+.win-town { font-size: clamp(34px, 11vw, 48px); font-weight: 900; line-height: 1.15; }
+.win-hint { font-size: 11px; opacity: .6; margin-top: 4px; }
+@keyframes pop { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .win { animation: none; } }
+.readout { min-height: 30px; font-size: 20px; font-weight: 700; text-align: center; }
+.readout small { font-size: 14px; color: var(--muted); font-weight: 500; margin-right: 6px; }
+.spin-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.btn-spin {
+  font-family: inherit; font-size: 18px; font-weight: 900; letter-spacing: .1em; padding: 12px 40px; border-radius: 14px;
+  border: 0; background: var(--accent); color: var(--accent-ink); cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.18);
+}
+.btn-spin:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0,0,0,.18); }
+.btn-spin:disabled { opacity: .5; cursor: default; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+/* 結果：車票 */
+.ticket {
+  background: var(--ticket); color: var(--ticket-ink); border-radius: 12px; display: grid; grid-template-columns: 1fr auto;
+  position: relative; overflow: hidden; box-shadow: 0 1px 0 rgba(0,0,0,.06);
+}
+.ticket-main { padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ticket-stub {
+  border-left: 2px dashed color-mix(in srgb, var(--ticket-ink) 30%, transparent); padding: 16px 14px;
+  display: flex; flex-direction: column; justify-content: space-between; align-items: center; gap: 6px;
+  font-family: var(--font-num); font-size: 12px; text-align: center;
+}
+.ticket-stub b { font-size: 20px; }
+.ticket .from { font-size: 13px; opacity: .75; }
+.ticket .dest { font-size: 30px; font-weight: 900; line-height: 1.15; }
+.ticket .dest small { font-size: 18px; font-weight: 700; margin-right: 6px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btn {
+  font-family: inherit; font-size: 14px; font-weight: 700; padding: 8px 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--bg); text-decoration: none; display: inline-flex; align-items: center;
+}
+.ticket .btn { border-color: var(--ticket-ink); background: var(--ticket-ink); color: var(--ticket); }
+.ticket .btn.alt { background: transparent; color: var(--ticket-ink); }
+
+/* AI 景點 */
+.spots { display: flex; flex-direction: column; gap: 10px; }
+.spots-status { color: var(--muted); font-size: 14px; }
+.spot {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: start;
+}
+.spot h3 { margin: 0; font-size: 16px; }
+.spot .tag { font-size: 12px; color: var(--accent); font-weight: 700; margin-left: 6px; }
+.spot p { margin: 0; grid-column: 1 / -1; color: var(--muted); font-size: 14px; }
+.spot a { font-size: 13px; color: var(--ink); white-space: nowrap; }
+.note { font-size: 12px; color: var(--muted); }
+
+/* 紀錄 */
+.history { display: flex; flex-direction: column; gap: 8px; }
+.history ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.history li {
+  display: grid; grid-template-columns: 3.2em 1fr auto; gap: 10px; align-items: baseline; padding: 9px 0;
+  border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.history .no { font-family: var(--font-num); color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.history .when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.empty { color: var(--muted); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .btn-spin:active { transform: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>鄉鎮輪盤</h1>
+    <p>選幾個縣市，讓輪盤決定下一站去哪個鄉鎮市區。</p>
+  </header>
+
+  <section class="picker" aria-labelledby="pick-label">
+    <div class="picker-head">
+      <span class="label" id="pick-label">要轉哪些縣市</span>
+      <div class="quick">
+        <button class="btn-ghost" id="all-main" type="button">本島全選</button>
+        <button class="btn-ghost" id="all" type="button">含離島</button>
+        <button class="btn-ghost" id="none" type="button">清除</button>
+      </div>
+    </div>
+    <div id="regions"></div>
+  </section>
+
+  <section class="picker" aria-labelledby="drive-label">
+    <span class="label" id="drive-label">從哪裡出發、開車多久內</span>
+    <div class="drive-row">
+      <button class="btn" id="gps" type="button">用我現在的位置</button>
+      <select class="sel" id="limit" aria-label="車程上限"></select>
+    </div>
+    <div class="drive-row">
+      <select class="sel" id="from-c" aria-label="出發縣市"></select>
+      <select class="sel" id="from-t" aria-label="出發鄉鎮"></select>
+    </div>
+    <p class="origin-status" id="origin-status"></p>
+    <p class="note">車程是實際道路路線的開車時間，不含塞車。離島要搭船，選了車程就不會轉到。</p>
+  </section>
+
+  <section class="stage">
+    <div class="wheel-box">
+      <canvas id="wheel" aria-label="鄉鎮輪盤"></canvas>
+      <div class="pointer" aria-hidden="true"></div>
+      <div class="hub"><b id="count">0</b><span>個鄉鎮</span></div>
+      <button class="win" id="win" type="button" hidden aria-live="assertive">
+        <span class="win-label">轉到了</span>
+        <span class="win-county" id="win-county"></span>
+        <span class="win-town" id="win-town"></span>
+        <span class="win-time" id="win-time"></span>
+        <span class="win-hint">點一下關閉</span>
+      </button>
+    </div>
+    <div class="readout" id="readout" aria-live="polite"></div>
+    <div class="spin-row">
+      <button class="btn-spin" id="spin" type="button">轉！</button>
+      <label class="toggle"><input type="checkbox" id="skip-seen"> 跳過轉過的</label>
+    </div>
+  </section>
+
+  <section id="result" hidden>
+    <div class="ticket">
+      <div class="ticket-main">
+        <span class="from" id="from-line"></span>
+        <div class="dest" id="dest"></div>
+        <div class="actions">
+          <a class="btn alt" id="map-spots" target="_blank" rel="noopener">地圖找景點</a>
+          <a class="btn alt" id="map-food" target="_blank" rel="noopener">地圖找美食</a>
+        </div>
+      </div>
+      <div class="ticket-stub">
+        <span>No.</span><b id="ticket-no">0001</b><span id="ticket-date"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="history" aria-labelledby="hist-label">
+    <div class="picker-head">
+      <span class="label" id="hist-label">轉過的地方</span>
+      <button class="btn-ghost" id="clear-hist" type="button">清空紀錄</button>
+    </div>
+    <ol id="hist"></ol>
+    <p class="empty" id="hist-empty">還沒轉過。點上面的「轉！」開始。</p>
+  </section>
+</div>
+
+<script>
+const DATA = {
+  "基隆市": "中正區 七堵區 暖暖區 仁愛區 中山區 安樂區 信義區",
+  "臺北市": "松山區 信義區 大安區 中山區 中正區 大同區 萬華區 文山區 南港區 內湖區 士林區 北投區",
+  "新北市": "板橋區 三重區 中和區 永和區 新莊區 新店區 樹林區 鶯歌區 三峽區 淡水區 汐止區 瑞芳區 土城區 蘆洲區 五股區 泰山區 林口區 深坑區 石碇區 坪林區 三芝區 石門區 八里區 平溪區 雙溪區 貢寮區 金山區 萬里區 烏來區",
+  "桃園市": "桃園區 中壢區 大溪區 楊梅區 蘆竹區 大園區 龜山區 八德區 龍潭區 平鎮區 新屋區 觀音區 復興區",
+  "新竹市": "東區 北區 香山區",
+  "新竹縣": "竹北市 竹東鎮 新埔鎮 關西鎮 湖口鄉 新豐鄉 芎林鄉 橫山鄉 北埔鄉 寶山鄉 峨眉鄉 尖石鄉 五峰鄉",
+  "苗栗縣": "苗栗市 頭份市 苑裡鎮 通霄鎮 竹南鎮 後龍鎮 卓蘭鎮 大湖鄉 公館鄉 銅鑼鄉 南庄鄉 頭屋鄉 三義鄉 西湖鄉 造橋鄉 三灣鄉 獅潭鄉 泰安鄉",
+  "臺中市": "中區 東區 南區 西區 北區 西屯區 南屯區 北屯區 豐原區 東勢區 大甲區 清水區 沙鹿區 梧棲區 后里區 神岡區 潭子區 大雅區 新社區 石岡區 外埔區 大安區 烏日區 大肚區 龍井區 霧峰區 太平區 大里區 和平區",
+  "彰化縣": "彰化市 員林市 鹿港鎮 和美鎮 北斗鎮 溪湖鎮 田中鎮 二林鎮 線西鄉 伸港鄉 福興鄉 秀水鄉 花壇鄉 芬園鄉 大村鄉 埔鹽鄉 埔心鄉 永靖鄉 社頭鄉 二水鄉 田尾鄉 埤頭鄉 芳苑鄉 大城鄉 竹塘鄉 溪州鄉",
+  "南投縣": "南投市 埔里鎮 草屯鎮 竹山鎮 集集鎮 名間鄉 鹿谷鄉 中寮鄉 魚池鄉 國姓鄉 水里鄉 信義鄉 仁愛鄉",
+  "雲林縣": "斗六市 斗南鎮 虎尾鎮 西螺鎮 土庫鎮 北港鎮 古坑鄉 大埤鄉 莿桐鄉 林內鄉 二崙鄉 崙背鄉 麥寮鄉 東勢鄉 褒忠鄉 臺西鄉 元長鄉 四湖鄉 口湖鄉 水林鄉",
+  "嘉義市": "東區 西區",
+  "嘉義縣": "太保市 朴子市 布袋鎮 大林鎮 民雄鄉 溪口鄉 新港鄉 六腳鄉 東石鄉 義竹鄉 鹿草鄉 水上鄉 中埔鄉 竹崎鄉 梅山鄉 番路鄉 大埔鄉 阿里山鄉",
+  "臺南市": "中西區 東區 南區 北區 安平區 安南區 永康區 歸仁區 新化區 左鎮區 玉井區 楠西區 南化區 仁德區 關廟區 龍崎區 官田區 麻豆區 佳里區 西港區 七股區 將軍區 學甲區 北門區 新營區 後壁區 白河區 東山區 六甲區 下營區 柳營區 鹽水區 善化區 大內區 山上區 新市區 安定區",
+  "高雄市": "新興區 前金區 苓雅區 鹽埕區 鼓山區 旗津區 前鎮區 三民區 楠梓區 小港區 左營區 仁武區 大社區 岡山區 路竹區 阿蓮區 田寮區 燕巢區 橋頭區 梓官區 彌陀區 永安區 湖內區 鳳山區 大寮區 林園區 鳥松區 大樹區 旗山區 美濃區 六龜區 內門區 杉林區 甲仙區 桃源區 那瑪夏區 茂林區 茄萣區",
+  "屏東縣": "屏東市 潮州鎮 東港鎮 恆春鎮 萬丹鄉 長治鄉 麟洛鄉 九如鄉 里港鄉 鹽埔鄉 高樹鄉 萬巒鄉 內埔鄉 竹田鄉 新埤鄉 枋寮鄉 新園鄉 崁頂鄉 林邊鄉 南州鄉 佳冬鄉 琉球鄉 車城鄉 滿州鄉 枋山鄉 三地門鄉 霧臺鄉 瑪家鄉 泰武鄉 來義鄉 春日鄉 獅子鄉 牡丹鄉",
+  "宜蘭縣": "宜蘭市 羅東鎮 蘇澳鎮 頭城鎮 礁溪鄉 壯圍鄉 員山鄉 冬山鄉 五結鄉 三星鄉 大同鄉 南澳鄉",
+  "花蓮縣": "花蓮市 鳳林鎮 玉里鎮 新城鄉 吉安鄉 壽豐鄉 光復鄉 豐濱鄉 瑞穗鄉 富里鄉 秀林鄉 萬榮鄉 卓溪鄉",
+  "臺東縣": "臺東市 成功鎮 關山鎮 卑南鄉 鹿野鄉 池上鄉 東河鄉 長濱鄉 太麻里鄉 大武鄉 綠島鄉 海端鄉 延平鄉 金峰鄉 達仁鄉 蘭嶼鄉",
+  "澎湖縣": "馬公市 湖西鄉 白沙鄉 西嶼鄉 望安鄉 七美鄉",
+  "金門縣": "金城鎮 金湖鎮 金沙鎮 金寧鄉 烈嶼鄉 烏坵鄉",
+  "連江縣": "南竿鄉 北竿鄉 莒光鄉 東引鄉"
+};
+const REGIONS = [
+  ["北部", ["基隆市", "臺北市", "新北市", "桃園市", "新竹市", "新竹縣"]],
+  ["中部", ["苗栗縣", "臺中市", "彰化縣", "南投縣", "雲林縣"]],
+  ["南部", ["嘉義市", "嘉義縣", "臺南市", "高雄市", "屏東縣"]],
+  ["東部", ["宜蘭縣", "花蓮縣", "臺東縣"]],
+  ["離島", ["澎湖縣", "金門縣", "連江縣"]]
+];
+const COUNTIES = REGIONS.flatMap(r => r[1]);
+const ISLANDS = ["澎湖縣", "金門縣", "連江縣"];
+// 每個縣市固定一個色相，22 色平均分布
+const HUE = Object.fromEntries(COUNTIES.map((c, i) => [c, Math.round(i * 360 / COUNTIES.length + 8) % 360]));
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+// 鄉鎮市區中心點 [緯度, 經度]，來源：中華郵政「3碼郵遞區號與行政區中心點經緯度對照表」
+const COORDS = {"基隆市中正區":[25.1437,121.7784],"基隆市七堵區":[25.1096,121.6836],"基隆市暖暖區":[25.081,121.7447],"基隆市仁愛區":[25.1195,121.7434],"基隆市中山區":[25.1499,121.7309],"基隆市安樂區":[25.1414,121.7078],"基隆市信義區":[25.1258,121.7726],"臺北市松山區":[25.06,121.5576],"臺北市信義區":[25.0306,121.5717],"臺北市大安區":[25.0268,121.5434],"臺北市中山區":[25.0697,121.5382],"臺北市中正區":[25.0324,121.5199],"臺北市大同區":[25.0634,121.513],"臺北市萬華區":[25.0286,121.498],"臺北市文山區":[24.9886,121.5736],"臺北市南港區":[25.036,121.6098],"臺北市內湖區":[25.0837,121.5924],"臺北市士林區":[25.1255,121.5508],"臺北市北投區":[25.1481,121.5178],"新北市板橋區":[25.0119,121.458],"新北市三重區":[25.0628,121.4871],"新北市中和區":[24.9909,121.4937],"新北市永和區":[25.0081,121.5167],"新北市新莊區":[25.0358,121.4368],"新北市新店區":[24.9304,121.5317],"新北市樹林區":[24.9797,121.401],"新北市鶯歌區":[24.9566,121.3466],"新北市三峽區":[24.8821,121.4163],"新北市淡水區":[25.1891,121.4639],"新北市汐止區":[25.0733,121.6547],"新北市瑞芳區":[25.0981,121.8232],"新北市土城區":[24.9643,121.4457],"新北市蘆洲區":[25.0893,121.4712],"新北市五股區":[25.0961,121.4332],"新北市泰山區":[25.0555,121.4163],"新北市林口區":[25.1001,121.3527],"新北市深坑區":[24.9977,121.6201],"新北市石碇區":[24.9471,121.6472],"新北市坪林區":[24.911,121.7242],"新北市三芝區":[25.2316,121.5156],"新北市石門區":[25.2652,121.5693],"新北市八里區":[25.1381,121.4138],"新北市平溪區":[25.0261,121.7579],"新北市雙溪區":[24.997,121.833],"新北市貢寮區":[25.0249,121.9182],"新北市金山區":[25.2171,121.6053],"新北市萬里區":[25.1757,121.6439],"新北市烏來區":[24.7882,121.5415],"桃園市桃園區":[25.0004,121.2997],"桃園市中壢區":[24.9799,121.2147],"桃園市大溪區":[24.868,121.2963],"桃園市楊梅區":[24.9182,121.1292],"桃園市蘆竹區":[25.0607,121.2831],"桃園市大園區":[25.0638,121.2118],"桃園市龜山區":[25.0242,121.3569],"桃園市八德區":[24.9497,121.2913],"桃園市龍潭區":[24.8506,121.2118],"桃園市平鎮區":[24.9212,121.214],"桃園市新屋區":[24.9728,121.0678],"桃園市觀音區":[25.0267,121.1155],"桃園市復興區":[24.7295,121.3755],"新竹市東區":[24.7903,120.9928],"新竹市北區":[24.8227,120.9491],"新竹市香山區":[24.771,120.9237],"新竹縣竹北市":[24.8382,120.9949],"新竹縣竹東鎮":[24.7308,121.0754],"新竹縣新埔鎮":[24.8413,121.094],"新竹縣關西鎮":[24.7851,121.1866],"新竹縣湖口鄉":[24.8857,121.0517],"新竹縣新豐鄉":[24.9073,120.9956],"新竹縣芎林鄉":[24.7657,121.1046],"新竹縣橫山鄉":[24.7078,121.147],"新竹縣北埔鄉":[24.6721,121.0643],"新竹縣寶山鄉":[24.737,120.9992],"新竹縣峨眉鄉":[24.6781,121.0111],"新竹縣尖石鄉":[24.5949,121.2819],"新竹縣五峰鄉":[24.5781,121.1389],"苗栗縣苗栗市":[24.5638,120.8112],"苗栗縣頭份市":[24.6763,120.9189],"苗栗縣苑裡鎮":[24.411,120.6882],"苗栗縣通霄鎮":[24.485,120.7146],"苗栗縣竹南鎮":[24.6986,120.8777],"苗栗縣後龍鎮":[24.6156,120.7812],"苗栗縣卓蘭鎮":[24.3251,120.8562],"苗栗縣大湖鄉":[24.3936,120.8631],"苗栗縣公館鄉":[24.5025,120.8506],"苗栗縣銅鑼鄉":[24.4559,120.7992],"苗栗縣南庄鄉":[24.5661,121.0175],"苗栗縣頭屋鄉":[24.5735,120.8827],"苗栗縣三義鄉":[24.3808,120.7702],"苗栗縣西湖鄉":[24.5415,120.7614],"苗栗縣造橋鄉":[24.6248,120.8696],"苗栗縣三灣鄉":[24.636,120.9526],"苗栗縣獅潭鄉":[24.5198,120.9207],"苗栗縣泰安鄉":[24.4193,121.0682],"臺中市中區":[24.1417,120.6806],"臺中市東區":[24.1373,120.6971],"臺中市南區":[24.1211,120.6646],"臺中市西區":[24.1439,120.6648],"臺中市北區":[24.1586,120.681],"臺中市西屯區":[24.1831,120.627],"臺中市南屯區":[24.1417,120.6177],"臺中市北屯區":[24.184,120.7362],"臺中市豐原區":[24.2499,120.7376],"臺中市東勢區":[24.2495,120.8401],"臺中市大甲區":[24.3783,120.6358],"臺中市清水區":[24.2921,120.5809],"臺中市沙鹿區":[24.2343,120.5839],"臺中市梧棲區":[24.2455,120.5301],"臺中市后里區":[24.3096,120.7146],"臺中市神岡區":[24.2657,120.6733],"臺中市潭子區":[24.2117,120.711],"臺中市大雅區":[24.227,120.6412],"臺中市新社區":[24.1777,120.8313],"臺中市石岡區":[24.2649,120.7904],"臺中市外埔區":[24.3355,120.6651],"臺中市大安區":[24.3651,120.5914],"臺中市烏日區":[24.0839,120.6293],"臺中市大肚區":[24.1447,120.5543],"臺中市龍井區":[24.2006,120.5284],"臺中市霧峰區":[24.0433,120.7202],"臺中市太平區":[24.1148,120.7734],"臺中市大里區":[24.0958,120.6926],"臺中市和平區":[24.2762,121.1402],"彰化縣彰化市":[24.0753,120.5694],"彰化縣員林市":[23.9565,120.5931],"彰化縣鹿港鎮":[24.0829,120.4385],"彰化縣和美鎮":[24.1138,120.5112],"彰化縣北斗鎮":[23.8676,120.5332],"彰化縣溪湖鎮":[23.9517,120.4832],"彰化縣田中鎮":[23.8572,120.5903],"彰化縣二林鎮":[23.9162,120.4042],"彰化縣線西鄉":[24.1316,120.4522],"彰化縣伸港鄉":[24.1637,120.4864],"彰化縣福興鄉":[24.0302,120.4311],"彰化縣秀水鄉":[24.0325,120.5041],"彰化縣花壇鄉":[24.0301,120.5598],"彰化縣芬園鄉":[24.0063,120.6294],"彰化縣大村鄉":[23.9921,120.5587],"彰化縣埔鹽鄉":[23.992,120.4595],"彰化縣埔心鄉":[23.9528,120.5343],"彰化縣永靖鄉":[23.9214,120.5416],"彰化縣社頭鄉":[23.9054,120.6022],"彰化縣二水鄉":[23.8092,120.6286],"彰化縣田尾鄉":[23.9006,120.5223],"彰化縣埤頭鄉":[23.8823,120.4676],"彰化縣芳苑鄉":[23.9538,120.3539],"彰化縣大城鄉":[23.8507,120.3113],"彰化縣竹塘鄉":[23.8506,120.4137],"彰化縣溪州鄉":[23.8273,120.5225],"南投縣南投市":[23.9217,120.6788],"南投縣埔里鎮":[23.9789,120.9625],"南投縣草屯鎮":[23.9832,120.7326],"南投縣竹山鎮":[23.6981,120.7101],"南投縣集集鎮":[23.837,120.7854],"南投縣名間鄉":[23.8511,120.6774],"南投縣鹿谷鄉":[23.7378,120.7815],"南投縣中寮鄉":[23.9059,120.7859],"南投縣魚池鄉":[23.876,120.9257],"南投縣國姓鄉":[24.0314,120.8676],"南投縣水里鄉":[23.7961,120.8623],"南投縣信義鄉":[23.6555,121.0213],"南投縣仁愛鄉":[24.0289,121.1444],"雲林縣斗六市":[23.7065,120.56],"雲林縣斗南鎮":[23.6707,120.4826],"雲林縣虎尾鎮":[23.7166,120.4293],"雲林縣西螺鎮":[23.7794,120.4581],"雲林縣土庫鎮":[23.6911,120.3647],"雲林縣北港鎮":[23.5922,120.294],"雲林縣古坑鄉":[23.6255,120.6117],"雲林縣大埤鄉":[23.6456,120.4256],"雲林縣莿桐鄉":[23.7697,120.529],"雲林縣林內鄉":[23.7557,120.6155],"雲林縣二崙鄉":[23.7926,120.3965],"雲林縣崙背鄉":[23.7785,120.334],"雲林縣麥寮鄉":[23.7882,120.2435],"雲林縣東勢鄉":[23.6961,120.2564],"雲林縣褒忠鄉":[23.7161,120.3116],"雲林縣臺西鄉":[23.716,120.2055],"雲林縣元長鄉":[23.6424,120.328],"雲林縣四湖鄉":[23.6421,120.2065],"雲林縣口湖鄉":[23.5537,120.1414],"雲林縣水林鄉":[23.5616,120.2353],"嘉義市東區":[23.4817,120.4706],"嘉義市西區":[23.4792,120.4249],"嘉義縣太保市":[23.4729,120.344],"嘉義縣朴子市":[23.4461,120.2539],"嘉義縣布袋鎮":[23.3749,120.1777],"嘉義縣大林鎮":[23.5989,120.4808],"嘉義縣民雄鄉":[23.5426,120.4443],"嘉義縣溪口鄉":[23.5935,120.401],"嘉義縣新港鄉":[23.5458,120.3483],"嘉義縣六腳鄉":[23.5102,120.2715],"嘉義縣東石鄉":[23.4687,120.1739],"嘉義縣義竹鄉":[23.3458,120.2239],"嘉義縣鹿草鄉":[23.4081,120.3045],"嘉義縣水上鄉":[23.4291,120.4147],"嘉義縣中埔鄉":[23.4041,120.5365],"嘉義縣竹崎鄉":[23.5038,120.5966],"嘉義縣梅山鄉":[23.5554,120.6387],"嘉義縣番路鄉":[23.4277,120.6075],"嘉義縣大埔鄉":[23.2885,120.5896],"嘉義縣阿里山鄉":[23.4408,120.7596],"臺南市中西區":[22.9959,120.1929],"臺南市東區":[22.9818,120.2282],"臺南市南區":[22.9556,120.1904],"臺南市北區":[23.0101,120.2069],"臺南市安平區":[22.9901,120.165],"臺南市安南區":[23.0487,120.1526],"臺南市永康區":[23.0273,120.2543],"臺南市歸仁區":[22.9468,120.2931],"臺南市新化區":[23.0339,120.3358],"臺南市左鎮區":[23.026,120.4124],"臺南市玉井區":[23.1148,120.461],"臺南市楠西區":[23.1789,120.517],"臺南市南化區":[23.1151,120.5441],"臺南市仁德區":[22.9413,120.2419],"臺南市關廟區":[22.9558,120.3343],"臺南市龍崎區":[22.9548,120.3869],"臺南市官田區":[23.191,120.348],"臺南市麻豆區":[23.1825,120.2413],"臺南市佳里區":[23.167,120.1786],"臺南市西港區":[23.1249,120.2002],"臺南市七股區":[23.1233,120.1006],"臺南市將軍區":[23.2083,120.1277],"臺南市學甲區":[23.2522,120.1842],"臺南市北門區":[23.2778,120.1262],"臺南市新營區":[23.3015,120.2954],"臺南市後壁區":[23.362,120.3485],"臺南市白河區":[23.3513,120.4579],"臺南市東山區":[23.2783,120.4441],"臺南市六甲區":[23.2273,120.38],"臺南市下營區":[23.231,120.2648],"臺南市柳營區":[23.2689,120.3549],"臺南市鹽水區":[23.298,120.2483],"臺南市善化區":[23.1403,120.2988],"臺南市大內區":[23.1448,120.3988],"臺南市山上區":[23.0969,120.371],"臺南市新市區":[23.0832,120.2924],"臺南市安定區":[23.0997,120.2296],"高雄市新興區":[22.6299,120.3067],"高雄市前金區":[22.627,120.2944],"高雄市苓雅區":[22.6236,120.3209],"高雄市鹽埕區":[22.6242,120.2842],"高雄市鼓山區":[22.6502,120.2742],"高雄市旗津區":[22.5857,120.2892],"高雄市前鎮區":[22.5927,120.3147],"高雄市三民區":[22.6499,120.3179],"高雄市楠梓區":[22.7211,120.3008],"高雄市小港區":[22.5514,120.3593],"高雄市左營區":[22.684,120.2952],"高雄市仁武區":[22.7012,120.3605],"高雄市大社區":[22.7398,120.3708],"高雄市岡山區":[22.8051,120.2979],"高雄市路竹區":[22.8572,120.266],"高雄市阿蓮區":[22.8702,120.3211],"高雄市田寮區":[22.8639,120.396],"高雄市燕巢區":[22.7877,120.3708],"高雄市橋頭區":[22.7525,120.3007],"高雄市梓官區":[22.7482,120.2594],"高雄市彌陀區":[22.7794,120.2395],"高雄市永安區":[22.8222,120.2281],"高雄市湖內區":[22.8932,120.2259],"高雄市鳳山區":[22.6138,120.3554],"高雄市大寮區":[22.5928,120.4111],"高雄市林園區":[22.5081,120.3991],"高雄市鳥松區":[22.6625,120.3728],"高雄市大樹區":[22.711,120.4254],"高雄市旗山區":[22.865,120.4755],"高雄市美濃區":[22.9001,120.5635],"高雄市六龜區":[23.012,120.6586],"高雄市內門區":[22.9567,120.4719],"高雄市杉林區":[22.9969,120.5622],"高雄市甲仙區":[23.1165,120.6233],"高雄市桃源區":[23.2249,120.8523],"高雄市那瑪夏區":[23.275,120.7419],"高雄市茂林區":[22.9199,120.7524],"高雄市茄萣區":[22.8824,120.1981],"屏東縣屏東市":[22.6647,120.48],"屏東縣潮州鎮":[22.5364,120.5568],"屏東縣東港鎮":[22.4627,120.4751],"屏東縣恆春鎮":[21.9853,120.7633],"屏東縣萬丹鄉":[22.5885,120.4766],"屏東縣長治鄉":[22.6945,120.556],"屏東縣麟洛鄉":[22.6488,120.53],"屏東縣九如鄉":[22.7317,120.4845],"屏東縣里港鄉":[22.7985,120.5061],"屏東縣鹽埔鄉":[22.7425,120.5694],"屏東縣高樹鄉":[22.8099,120.6018],"屏東縣萬巒鄉":[22.5823,120.6018],"屏東縣內埔鄉":[22.6512,120.5888],"屏東縣竹田鄉":[22.5886,120.5266],"屏東縣新埤鄉":[22.4868,120.5846],"屏東縣枋寮鄉":[22.4033,120.5976],"屏東縣新園鄉":[22.5172,120.4501],"屏東縣崁頂鄉":[22.5153,120.5007],"屏東縣林邊鄉":[22.4414,120.5125],"屏東縣南州鄉":[22.4798,120.5181],"屏東縣佳冬鄉":[22.4298,120.5476],"屏東縣琉球鄉":[22.34,120.371],"屏東縣車城鄉":[22.0792,120.7433],"屏東縣滿州鄉":[22.0493,120.8436],"屏東縣枋山鄉":[22.2709,120.6568],"屏東縣三地門鄉":[22.7979,120.6865],"屏東縣霧臺鄉":[22.7599,120.8008],"屏東縣瑪家鄉":[22.6711,120.6799],"屏東縣泰武鄉":[22.6041,120.6918],"屏東縣來義鄉":[22.5016,120.6857],"屏東縣春日鄉":[22.404,120.6976],"屏東縣獅子鄉":[22.2608,120.7356],"屏東縣牡丹鄉":[22.1555,120.8174],"宜蘭縣宜蘭市":[24.7502,121.7569],"宜蘭縣羅東鎮":[24.6788,121.7702],"宜蘭縣蘇澳鎮":[24.5547,121.8347],"宜蘭縣頭城鎮":[24.9008,121.8458],"宜蘭縣礁溪鄉":[24.8114,121.7347],"宜蘭縣壯圍鄉":[24.7518,121.8018],"宜蘭縣員山鄉":[24.742,121.6612],"宜蘭縣冬山鄉":[24.6421,121.7603],"宜蘭縣五結鄉":[24.6889,121.8058],"宜蘭縣三星鄉":[24.6677,121.6643],"宜蘭縣大同鄉":[24.5515,121.504],"宜蘭縣南澳鄉":[24.4486,121.6561],"花蓮縣花蓮市":[23.997,121.6071],"花蓮縣鳳林鎮":[23.7432,121.4699],"花蓮縣玉里鎮":[23.3714,121.3604],"花蓮縣新城鄉":[24.0558,121.6138],"花蓮縣吉安鄉":[23.9555,121.5647],"花蓮縣壽豐鄉":[23.8446,121.5342],"花蓮縣光復鄉":[23.6466,121.4351],"花蓮縣豐濱鄉":[23.5852,121.4942],"花蓮縣瑞穗鄉":[23.5156,121.4073],"花蓮縣富里鄉":[23.1967,121.298],"花蓮縣秀林鄉":[24.1237,121.4807],"花蓮縣萬榮鄉":[23.7277,121.319],"花蓮縣卓溪鄉":[23.3906,121.1804],"臺東縣臺東市":[22.7517,121.1104],"臺東縣成功鎮":[23.1266,121.3538],"臺東縣關山鎮":[23.0378,121.1766],"臺東縣卑南鄉":[22.7649,121.0016],"臺東縣鹿野鄉":[22.9513,121.156],"臺東縣池上鄉":[23.0925,121.2185],"臺東縣東河鄉":[22.9801,121.2518],"臺東縣長濱鄉":[23.3348,121.4262],"臺東縣太麻里鄉":[22.591,120.9798],"臺東縣大武鄉":[22.3836,120.8992],"臺東縣綠島鄉":[22.6602,121.4902],"臺東縣海端鄉":[23.1148,121.0176],"臺東縣延平鄉":[22.9034,120.9832],"臺東縣金峰鄉":[22.5816,120.857],"臺東縣達仁鄉":[22.3843,120.8355],"臺東縣蘭嶼鄉":[22.0462,121.5508],"澎湖縣馬公市":[23.5553,119.5923],"澎湖縣湖西鄉":[23.5736,119.6446],"澎湖縣白沙鄉":[23.6418,119.5925],"澎湖縣西嶼鄉":[23.5998,119.5078],"澎湖縣望安鄉":[23.369,119.5041],"澎湖縣七美鄉":[23.2011,119.4339],"金門縣金城鎮":[24.384,118.3013],"金門縣金湖鎮":[24.415,118.4037],"金門縣金沙鎮":[24.4586,118.4084],"金門縣金寧鄉":[24.4248,118.317],"金門縣烈嶼鄉":[24.4017,118.2279],"金門縣烏坵鄉":[24.9923,119.4527],"連江縣南竿鄉":[26.1543,119.9311],"連江縣北竿鄉":[26.2256,119.9943],"連江縣莒光鄉":[25.973,119.9389],"連江縣東引鄉":[26.3661,120.4903]};
+// ── 車程 ──
+// 主要用 OSRM（OpenStreetMap 道路）算實際路線時間；連不上時才退回下面的估算：
+// 直線距離 × 1.3 當道路距離；平均時速隨距離從 35 往 80 爬（短程多市區、長程走高速）。
+// 西部↔東部要繞雪隧（南港—頭城）或南迴（枋寮—大武）。離島只跟同一座島互通。
+const EAST = ["宜蘭縣", "花蓮縣", "臺東縣"];
+const ISLAND_TOWNS = { "屏東縣琉球鄉": "琉球", "臺東縣綠島鄉": "綠島", "臺東縣蘭嶼鄉": "蘭嶼" };
+const GATES = [
+  { w: [25.052, 121.607], e: [24.859, 121.822], km: 35 },
+  { w: [22.367, 120.594], e: [22.339, 120.894], km: 60 }
+];
+function hav(a, b) {
+  const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+function islandOf(c, t) { return ISLANDS.includes(c) ? c : ISLAND_TOWNS[c + t] || null; }
+function estimateMinutes(o, c, t) {
+  const a = [o.lat, o.lon], b = COORDS[c + t];
+  const ia = islandOf(o.c, o.t);
+  let road;
+  const sideA = EAST.includes(o.c), sideB = EAST.includes(c);
+  if (ia || sideA === sideB) road = hav(a, b) * 1.3;
+  else road = Math.min(...GATES.map(g => {
+    const [p, q] = sideA ? [g.e, g.w] : [g.w, g.e];
+    return hav(a, p) * 1.3 + g.km + hav(q, b) * 1.3;
+  }));
+  // 東部只有省道和蘇花改，長程平均速度壓低
+  const vMax = sideA || sideB ? 30 : 45;
+  const v = 35 + vMax * (1 - Math.exp(-road / 60));
+  return Math.max(5, road / v * 60);
+}
+function fmtMin(m) {
+  const r = Math.round(m / 5) * 5;
+  if (r < 60) return r + " 分鐘";
+  return Math.floor(r / 60) + " 小時" + (r % 60 ? " " + (r % 60) + " 分" : "");
+}
+
+function nearestTown(lat, lon) {
+  let best = null, bd = Infinity;
+  for (const k in COORDS) {
+    const d = hav([lat, lon], COORDS[k]);
+    if (d < bd) { bd = d; best = k; }
+  }
+  const c = best.slice(0, 3);
+  return [c, best.slice(3)];
+}
+
+// origin = { lat, lon, c, t, src: "gps" | "manual", acc }
+let origin = store.get("tw-origin", null);
+let limit = store.get("tw-limit", 0);
+let routes = store.get("tw-routes", null);   // { key, at, mins: { 縣市鄉鎮: 分鐘 | null } }
+let routeState = "idle";                     // idle | loading | ok | failed
+const ROUTE_TTL = 30 * 864e5;
+
+function originKey(o) { return o.lat.toFixed(3) + "," + o.lon.toFixed(3); }
+function routesReady() { return !!(origin && routes && routes.key === originKey(origin)); }
+function minutesTo(c, t) {
+  if (!origin || !COORDS[c + t]) return null;
+  const ia = islandOf(origin.c, origin.t), ib = islandOf(c, t);
+  if ((ia || ib) && ia !== ib) return null;
+  if (routesReady() && (c + t) in routes.mins) return routes.mins[c + t];
+  return estimateMinutes(origin, c, t);
+}
+function passTime(c, t) {
+  if (!limit || !origin) return true;
+  const m = minutesTo(c, t);
+  return m != null && m <= limit;
+}
+
+async function loadRoutes() {
+  if (!origin) return;
+  const key = originKey(origin);
+  if (routes && routes.key === key && Date.now() - routes.at < ROUTE_TTL) { routeState = "ok"; renderOriginStatus(); return; }
+  routeState = "loading";
+  renderOriginStatus();
+  const names = Object.keys(COORDS);
+  const pts = [[origin.lon, origin.lat], ...names.map(k => [COORDS[k][1], COORDS[k][0]])];
+  const url = "https://router.project-osrm.org/table/v1/driving/" +
+    pts.map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).join(";") + "?sources=0&annotations=duration";
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.code !== "Ok") throw new Error(data.code);
+    if (originKey(origin) !== key) return;          // 等待期間又換了出發地
+    const row = data.durations[0];
+    const mins = {};
+    names.forEach((k, i) => { const s = row[i + 1]; mins[k] = s == null ? null : s / 60; });
+    routes = { key, at: Date.now(), mins };
+    store.set("tw-routes", routes);
+    routeState = "ok";
+  } catch {
+    if (originKey(origin) === key) routeState = "failed";
+  }
+  renderOriginStatus();
+  changed();
+}
+
+function setOrigin(o) {
+  origin = o;
+  store.set("tw-origin", origin);
+  renderOrigin();
+  changed();
+  loadRoutes();
+}
+
+let selected = new Set(store.get("tw-sel", ["宜蘭縣", "花蓮縣", "臺東縣"]));
+let history = store.get("tw-hist", []);
+let skipSeen = store.get("tw-skip", false);
+let segments = [];
+let angle = 0;
+let spinning = false;
+let current = null;
+
+const $ = id => document.getElementById(id);
+const canvas = $("wheel"), ctx = canvas.getContext("2d");
+const dark = () => getComputedStyle(document.documentElement).colorScheme === "dark";
+
+function seenKey(c, t) { return c + t; }
+
+function buildSegments() {
+  const seen = new Set(history.map(h => seenKey(h.c, h.t)));
+  segments = [];
+  for (const c of COUNTIES) {
+    if (!selected.has(c)) continue;
+    for (const t of DATA[c].split(" ")) {
+      if (skipSeen && seen.has(seenKey(c, t))) continue;
+      if (!passTime(c, t)) continue;
+      segments.push({ c, t, m: minutesTo(c, t) });
+    }
+  }
+  // 打散，讓不同縣市的鄉鎮混在一起
+  for (let i = segments.length - 1; i > 0; i--) {
+    const j = randInt(i + 1);
+    [segments[i], segments[j]] = [segments[j], segments[i]];
+  }
+  $("count").textContent = segments.length;
+  $("spin").disabled = segments.length === 0;
+  if (!spinning) $("readout").textContent = segments.length ? "" : (selected.size ? "沒有符合條件的鄉鎮，放寬車程或多選幾個縣市" : "先選至少一個縣市");
+  draw();
+}
+
+function renderChips() {
+  const root = $("regions");
+  root.textContent = "";
+  for (const [name, list] of REGIONS) {
+    const row = document.createElement("div");
+    row.className = "region";
+    const rn = document.createElement("button");
+    rn.type = "button"; rn.className = "region-name"; rn.textContent = name;
+    rn.title = "整區切換";
+    rn.onclick = () => {
+      const allOn = list.every(c => selected.has(c));
+      list.forEach(c => allOn ? selected.delete(c) : selected.add(c));
+      changed();
+    };
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    for (const c of list) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip";
+      b.setAttribute("aria-pressed", selected.has(c));
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      if (selected.has(c)) dot.style.background = `hsl(${HUE[c]} 60% 55%)`;
+      const n = document.createElement("span");
+      n.className = "n"; n.textContent = DATA[c].split(" ").filter(t => passTime(c, t)).length;
+      b.append(dot, document.createTextNode(c.replace(/[縣市]$/, "")), n);
+      b.onclick = () => { selected.has(c) ? selected.delete(c) : selected.add(c); changed(); };
+      chips.append(b);
+    }
+    row.append(rn, chips);
+    root.append(row);
+  }
+}
+
+function changed() {
+  if (spinning) return;
+  store.set("tw-sel", [...selected]);
+  renderChips();
+  buildSegments();
+}
+
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  draw();
+}
+
+function draw() {
+  const W = canvas.width, R = W / 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, W);
+  const css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue("--ink").trim();
+  const line = css.getPropertyValue("--line").trim();
+  ctx.translate(R, R);
+  const n = segments.length;
+  if (!n) {
+    ctx.beginPath(); ctx.arc(0, 0, R - 4, 0, Math.PI * 2);
+    ctx.fillStyle = line; ctx.fill();
+    return;
+  }
+  ctx.rotate(angle);
+  const s = Math.PI * 2 / n;
+  const isDark = dark();
+  const labels = n <= 60;
+  const counties = [...new Set(segments.map(x => x.c))];
+  for (let i = 0; i < n; i++) {
+    const seg = segments[i];
+    const a0 = -Math.PI / 2 + i * s;
+    const k = counties.indexOf(seg.c);
+    // 同縣市內深淺交錯，相鄰扇形分得出來
+    const lt = isDark ? (i % 2 ? 30 : 36) : (i % 2 ? 62 : 70);
+    const hue = counties.length === 1 ? (HUE[seg.c] + (i % 3) * 18) % 360 : HUE[seg.c];
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R - 4, a0, a0 + s); ctx.closePath();
+    ctx.fillStyle = `hsl(${hue} ${isDark ? 45 : 58}% ${lt}%)`;
+    ctx.fill();
+    if (n <= 120) { ctx.strokeStyle = isDark ? "rgba(0,0,0,.35)" : "rgba(255,255,255,.7)"; ctx.lineWidth = Math.max(1, W / 500); ctx.stroke(); }
+    if (labels) {
+      ctx.save();
+      ctx.rotate(a0 + s / 2);
+      const fs = Math.max(10, Math.min(W * 0.042, s * R * 0.55));
+      ctx.font = `700 ${fs}px "Noto Sans TC", sans-serif`;
+      ctx.fillStyle = isDark ? "#f2f6f4" : "#14231f";
+      ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.fillText(seg.t, R - 14 * (W / 420), 0);
+      ctx.restore();
+    }
+  }
+  ctx.beginPath(); ctx.arc(0, 0, R - 4, 0, Math.PI * 2);
+  ctx.strokeStyle = ink; ctx.lineWidth = W / 110; ctx.stroke();
+}
+
+function indexAtPointer() {
+  const n = segments.length, s = Math.PI * 2 / n;
+  const a = ((-angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  return Math.floor(a / s) % n;
+}
+
+function randInt(n) {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] % n;
+}
+
+function spin() {
+  if (spinning || !segments.length) return;
+  spinning = true;
+  $("spin").disabled = true;
+  $("win").hidden = true;
+  const n = segments.length, s = Math.PI * 2 / n;
+  const k = randInt(n);
+  const jitter = (Math.random() - 0.5) * s * 0.7;
+  const want = Math.PI * 2 - ((k + 0.5) * s + jitter);
+  const base = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const turns = reduce ? 1 : 6;
+  const delta = turns * Math.PI * 2 + (((want - base) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const start = angle, dur = reduce ? 900 : 5200, t0 = performance.now();
+  const ease = t => 1 - Math.pow(1 - t, 4);
+  function frame(now) {
+    const t = Math.min(1, (now - t0) / dur);
+    angle = start + delta * ease(t);
+    draw();
+    const seg = segments[indexAtPointer()];
+    setReadout(seg);
+    if (t < 1) requestAnimationFrame(frame);
+    else finish(segments[k]);
+  }
+  requestAnimationFrame(frame);
+}
+
+function setReadout(seg) {
+  const r = $("readout");
+  r.textContent = "";
+  const sm = document.createElement("small");
+  sm.textContent = seg.c;
+  r.append(sm, document.createTextNode(seg.t));
+}
+
+function finish(seg) {
+  spinning = false;
+  setReadout(seg);
+  $("win-county").textContent = seg.c;
+  $("win-town").textContent = seg.t;
+  $("win-time").textContent = seg.m != null ? "開車約 " + fmtMin(seg.m) + (routesReady() ? "" : "（估）") : "";
+  $("win").hidden = false;
+  const no = (history[0]?.no || 0) + 1;
+  const entry = { no, c: seg.c, t: seg.t, at: Date.now() };
+  if (seg.m != null) {
+    entry.from = origin.src === "gps" ? "目前位置" : origin.c + origin.t;
+    entry.m = Math.round(seg.m);
+    if (!routesReady()) entry.est = true;
+  }
+  history.unshift(entry);
+  history = history.slice(0, 50);
+  store.set("tw-hist", history);
+  showResult(entry);
+  renderHistory();
+  buildSegments();
+}
+
+function mapUrl(q) { return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q); }
+
+function fmtDate(ts) {
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function showResult(entry) {
+  current = entry;
+  $("result").hidden = false;
+  const dest = $("dest");
+  dest.textContent = "";
+  const sm = document.createElement("small");
+  sm.textContent = entry.c;
+  dest.append(sm, document.createTextNode(entry.t));
+  $("from-line").textContent = entry.from ? `從 ${entry.from} 出發 · 開車約 ${fmtMin(entry.m)}${entry.est ? "（估）" : ""}` : "下一站 →";
+  $("ticket-no").textContent = String(entry.no).padStart(4, "0");
+  $("ticket-date").textContent = fmtDate(entry.at);
+  $("map-spots").href = mapUrl(entry.c + entry.t + " 景點");
+  $("map-food").href = mapUrl(entry.c + entry.t + " 美食");
+}
+
+function renderHistory() {
+  const ol = $("hist");
+  ol.textContent = "";
+  $("hist-empty").hidden = history.length > 0;
+  for (const h of history) {
+    const li = document.createElement("li");
+    const no = document.createElement("span"); no.className = "no"; no.textContent = "#" + String(h.no).padStart(4, "0");
+    const nm = document.createElement("span"); nm.textContent = h.c + " " + h.t;
+    const w = document.createElement("span"); w.className = "when"; w.textContent = fmtDate(h.at);
+    li.append(no, nm, w);
+    li.onclick = () => { showResult(h); $("result").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    ol.append(li);
+  }
+}
+
+function fillSelect(sel, items, value) {
+  sel.textContent = "";
+  for (const [v, label] of items) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = label;
+    if (String(v) === String(value)) o.selected = true;
+    sel.append(o);
+  }
+}
+// 手選時先記住縣市，選了鄉鎮才算設定出發地
+let pickC = origin?.src === "manual" ? origin.c : "";
+function renderOrigin() {
+  fillSelect($("from-c"), [["", "或手動選縣市"], ...COUNTIES.map(c => [c, c])], pickC);
+  const towns = pickC ? DATA[pickC].split(" ") : [];
+  const pickT = origin?.src === "manual" && origin.c === pickC ? origin.t : "";
+  fillSelect($("from-t"), [["", pickC ? "選鄉鎮" : "鄉鎮"], ...towns.map(t => [t, t])], pickT);
+  $("from-t").disabled = !pickC;
+  const opts = [[0, "車程不限"]];
+  for (let m = 30; m <= 360; m += 30) opts.push([m, (m < 60 ? m + " 分鐘" : m / 60 + " 小時") + "內"]);
+  fillSelect($("limit"), opts, limit);
+  renderOriginStatus();
+}
+function renderOriginStatus() {
+  const el = $("origin-status");
+  if (!origin) { el.textContent = "還沒設定出發地：按「用我現在的位置」，或手動選鄉鎮。"; return; }
+  let s = origin.src === "gps"
+    ? `目前位置（${origin.c}${origin.t}附近${origin.acc ? "，誤差約 " + Math.round(origin.acc) + " 公尺" : ""}）`
+    : `從 ${origin.c}${origin.t} 中心出發`;
+  s += { loading: " · 正在計算實際路線車程…", ok: " · 已用實際路線計算車程", failed: " · 路線服務連不上，暫用估算車程（重開頁面會再試）" }[routeState] || "";
+  el.textContent = s;
+}
+$("from-c").onchange = e => { pickC = e.target.value; renderOrigin(); };
+$("from-t").onchange = e => {
+  const t = e.target.value;
+  if (!pickC || !t) return;
+  const [lat, lon] = COORDS[pickC + t];
+  setOrigin({ lat, lon, c: pickC, t, src: "manual" });
+};
+$("gps").onclick = () => {
+  const btn = $("gps"), el = $("origin-status");
+  if (!navigator.geolocation) { el.textContent = "這個瀏覽器不能定位，請手動選出發地。"; return; }
+  btn.disabled = true;
+  btn.textContent = "定位中…";
+  navigator.geolocation.getCurrentPosition(pos => {
+    btn.disabled = false;
+    btn.textContent = "重新定位";
+    const { latitude: lat, longitude: lon, accuracy: acc } = pos.coords;
+    const [c, t] = nearestTown(lat, lon);
+    pickC = "";
+    setOrigin({ lat, lon, c, t, src: "gps", acc });
+  }, err => {
+    btn.disabled = false;
+    btn.textContent = "用我現在的位置";
+    el.textContent = err.code === 1
+      ? "沒有定位權限。到 iPhone 設定 → 隱私權與安全性 → 定位服務 → Safari 網站，改成「使用 App 期間」，或手動選出發地。"
+      : "定位失敗，到空曠處再試一次，或手動選出發地。";
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+};
+$("limit").onchange = e => { limit = Number(e.target.value); store.set("tw-limit", limit); changed(); };
+if (origin?.src === "gps") $("gps").textContent = "重新定位";
+renderOrigin();
+loadRoutes();
+
+$("spin").onclick = spin;
+$("win").onclick = () => { $("win").hidden = true; };
+$("all-main").onclick = () => { selected = new Set(COUNTIES.filter(c => !ISLANDS.includes(c))); changed(); };
+$("all").onclick = () => { selected = new Set(COUNTIES); changed(); };
+$("none").onclick = () => { selected = new Set(); changed(); };
+$("skip-seen").checked = skipSeen;
+$("skip-seen").onchange = e => { skipSeen = e.target.checked; store.set("tw-skip", skipSeen); buildSegments(); };
+$("clear-hist").onclick = () => {
+  const b = $("clear-hist");
+  if (b.dataset.confirm) {
+    history = []; store.set("tw-hist", history); renderHistory(); buildSegments();
+    $("result").hidden = true; b.textContent = "清空紀錄"; delete b.dataset.confirm;
+  } else {
+    b.dataset.confirm = "1"; b.textContent = "再按一次確定清空";
+    setTimeout(() => { b.textContent = "清空紀錄"; delete b.dataset.confirm; }, 3000);
+  }
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+window.addEventListener("resize", resize);
+document.fonts?.ready.then(draw);
+
+renderChips();
+buildSegments();
+renderHistory();
+resize();
+if (history[0]) showResult(history[0]);
+</script>
+</body>
+</html>
